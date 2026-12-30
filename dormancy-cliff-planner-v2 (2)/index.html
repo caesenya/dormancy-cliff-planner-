@@ -1,0 +1,106 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dormancy Cliff Planner</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f5fb;--ink:#17204a;--mute:#5a6285;--line:#c9cee3;--cliff:#c62f5b;--calm:#7b87c4}
+@media(prefers-color-scheme:dark){:root{--bg:#121a3d;--ink:#eef0ff;--mute:#aab1d8;--line:#39437a;--cliff:#ff6f91;--calm:#8c98d8}}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",Ubuntu,system-ui,sans-serif;max-width:960px;margin:auto;padding:28px 20px}
+h1,h2{font-family:Georgia,"DejaVu Serif",serif;line-height:1.15}
+h1{font-size:clamp(28px,5vw,48px);margin:24px 0 8px}h2{margin:36px 0 8px}
+p{color:var(--mute);max-width:70ch}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-block:1px solid var(--line);padding:12px 0}
+button,select,input{font:inherit;color:inherit}
+button,select{background:var(--bg);border:1px solid var(--ink);border-radius:4px;padding:7px 14px;cursor:pointer}
+button:disabled{opacity:.4}
+svg{width:100%;height:auto;display:block}svg text{fill:var(--mute);font-size:13px}
+input[type=range]{width:100%;accent-color:var(--cliff)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px}
+.two div{border-top:3px solid var(--cliff);padding-top:8px}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:6px;border-bottom:1px solid var(--line)}
+.scroll{overflow-x:auto}#out[hidden]{display:none}
+</style></head><body>
+<b>Dormancy Cliff Planner</b>
+<h1 id="head">How many of your users expire on the same day?</h1>
+<p id="sub">Under India’s DPDP Rules, long-dormant users of large platforms can share one erasure date. Find yours. Your file stays in this browser.</p>
+<div class="bar">
+<button id="demo">Try 5,000 made-up users</button>
+<label>or your CSV <input type="file" id="f" accept=".csv"></label>
+<label>Clock starts <select id="c"></select></label>
+<button id="dl" disabled>Download action plan</button>
+</div>
+<p>Columns: user_id, last_approach, last_rights_request, legal_hold. Dates as YYYY-MM-DD.</p>
+<p id="msg" role="alert"></p>
+<div id="out" hidden>
+<h2>The cliff</h2>
+<svg id="chart" viewBox="0 0 900 300" role="img" aria-label="Users due for erasure by month"></svg>
+<h2>What if some come back?</h2>
+<label for="r" id="rl"></label><input type="range" id="r" min="0" max="80" step="5" value="0">
+<p id="effect"></p>
+<h2>Two readings of the start date</h2><div class="two" id="cmp"></div>
+<h2>What to do next</h2>
+<ul><li>Confirm the start date with your lawyer.</li><li>Mark records that another law requires you to keep.</li><li>Rehearse deletion across every system and vendor.</li><li>Warn users about fake deletion notices.</li></ul>
+<h2>First 10 rows of your plan</h2><div class="scroll"><table id="t"></table></div>
+</div>
+<p>A planning aid, not legal advice. It does not check whether your platform is covered, and it deletes nothing.</p>
+<script src="engine.js"></script>
+<script>
+const $=id=>document.getElementById(id), TODAY=new Date().toISOString().slice(0,10);
+let rows,plan;
+const el=(tag,text,parent)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
+const svg=(tag,a,text)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const k in a)e.setAttribute(k,a[k]);if(text)e.textContent=text;$('chart').append(e)};
+const nice=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+const num=n=>n.toLocaleString('en-IN');
+for(const [v,l] of Object.entries(Cliff.READINGS)) el('option',l+' ('+v+')',$('c')).value=v;
+function demo(){
+  let s=7;const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
+  const a=Date.UTC(2019,0,1),mid=Date.UTC(2025,10,13),end=Date.parse(TODAY),day=t=>new Date(t).toISOString().slice(0,10);
+  return Array.from({length:5000},(_,i)=>({user_id:'demo'+(i+1),
+    last_approach:day(rnd()<0.6?a+rnd()*(mid-a):mid+rnd()*(end-mid)),legal_hold:rnd()<0.03?'yes':''}));
+}
+const monthsOf=list=>list.reduce((m,u)=>(m[u.erase_by.slice(0,7)]=(m[u.erase_by.slice(0,7)]||0)+1,m),{});
+const peak=list=>Math.max(0,...Object.values(monthsOf(list)));
+function draw(list){
+  $('chart').replaceChildren();
+  const before=monthsOf(plan.users),after=monthsOf(list),keys=Object.keys({...before,...after}).sort();
+  const idx=k=>+k.slice(0,4)*12+ +k.slice(5)-1,first=idx(keys[0]),span=idx(keys[keys.length-1])-first+1;
+  const max=Math.max(...Object.values(before),...Object.values(after)),w=860/span;
+  svg('line',{x1:20,y1:260,x2:880,y2:260,stroke:'var(--line)'});
+  for(const k of keys){const n=after[k]||0,h=230*n/max,x=20+(idx(k)-first)*w;
+    svg('rect',{x,y:260-h,width:Math.max(2,Math.min(w-2,40)),height:h,fill:n===peak(list)?'var(--cliff)':'var(--calm)'})}
+  const top=keys.reduce((p,k)=>(after[k]||0)>(after[p]||0)?k:p,keys[0]);
+  svg('text',{x:20,y:282},keys[0]);svg('text',{x:880,y:282,'text-anchor':'end'},keys[keys.length-1]);
+  svg('text',{x:Math.min(700,30+(idx(top)-first)*w+40),y:40},num(after[top])+' users due in '+top);
+}
+function update(){
+  const p=+$('r').value,list=Cliff.whatIf(plan.users,p,TODAY);
+  draw(list);
+  $('rl').textContent=p+'% of dormant users return before their date';
+  const was=peak(plan.users),now=peak(list);
+  $('effect').textContent=p?'Busiest month falls from '+num(was)+' to '+num(now)+' users. This is a what-if: it assumes genuine returns, spread evenly. Your downloaded plan is unchanged.':'Drag to see how genuine returns would flatten the cliff.';
+}
+function render(){
+  $('msg').textContent='';
+  plan=Cliff.plan(rows,{commencement:$('c').value,today:TODAY});
+  const u=plan.users,bad=plan.errors.length;
+  $('out').hidden=!u.length;$('dl').disabled=!u.length;
+  if(bad)$('msg').textContent=bad+' rows skipped. First: line '+plan.errors[0].line+', '+plan.errors[0].why+'.';
+  if(!u.length){$('head').textContent='No valid users found';return}
+  const shared=u.filter(x=>x.shared_cohort);
+  $('head').textContent=shared.length?num(shared.length)+' of your '+num(u.length)+' users share one erasure date: '+nice(shared[0].erase_by):'None of your users share the start-date cliff';
+  $('sub').textContent=Math.round(100*shared.length/u.length)+'% of valid users. '+num(u.filter(x=>x.status==='legal_review').length)+' rows need legal review.';
+  $('cmp').replaceChildren();
+  for(const [v,l] of Object.entries(Cliff.READINGS)){
+    const s=Cliff.plan(rows,{commencement:v,today:TODAY}).users.filter(x=>x.shared_cohort),d=el('div','',$('cmp'));
+    el('b',l,d);el('p',s.length?num(s.length)+' users due '+nice(s[0].erase_by):'No shared cohort',d)}
+  $('t').replaceChildren();const keys=Object.keys(u[0]),h=el('tr','',$('t'));keys.forEach(k=>el('th',k.replace(/_/g,' '),h));
+  u.slice(0,10).forEach(x=>{const tr=el('tr','',$('t'));keys.forEach(k=>el('td',x[k],tr))});
+  $('r').value=0;update();
+}
+function load(get){try{rows=get();render()}catch(e){$('out').hidden=true;$('dl').disabled=true;$('head').textContent='That file could not be read';$('msg').textContent=e.message}}
+$('demo').onclick=()=>load(demo);
+$('f').onchange=async e=>{const f=e.target.files[0];if(f){const t=await f.text();load(()=>Cliff.parseCSV(t))}};
+$('c').onchange=()=>rows&&render();
+$('r').oninput=update;
+$('dl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([Cliff.toCSV(plan.users)],{type:'text/csv'}));a.download='erasure-plan.csv';a.click();URL.revokeObjectURL(a.href)};
+</script></body></html>
